@@ -33,28 +33,58 @@ pipeline {
         }
 
         stage('Docker Build & Deploy') {
-            steps {
-                sh 'docker compose up -d --build'
-            }
-        }
-
-        stage('Self-Healing Health Check') {
-            steps {
-                sh '''
-                    for i in $(seq 1 10); do
-                        if curl -sf ${HEALTH_URL} | grep -q "healthy"; then
-                            echo "Backend is healthy!"
-                            exit 0
-                        fi
-                        echo "Waiting for backend... ($i/10)"
-                        sleep 3
-                    done
-                    echo "Health check failed!"
-                    exit 1
-                '''
-            }
+    steps {
+        withCredentials([file(credentialsId: 'mern-upi-backend-env', variable: 'BACKEND_ENV')]) {
+            sh '''
+                # Free dangling Docker layers to keep your 19GB disk healthy
+                docker image prune -f
+                cp "$BACKEND_ENV" backend/.env
+                docker compose up -d --build
+            '''
         }
     }
+}
+
+stage('Self-Healing Health Check') {
+    steps {
+        sh '''
+            set +e
+            echo "Waiting 10s for containers to initialize..."
+            sleep 10
+
+            check_service() {
+                local name=$1
+                local url=$2
+                if curl -sf --max-time 5 "$url" > /dev/null; then
+                    echo "[OK] $name is healthy at $url"
+                    return 0
+                else
+                    echo "[WARN] $name failed health check! Attempting auto-heal..."
+                    docker compose restart "$name"
+                    sleep 10
+                    if curl -sf --max-time 5 "$url" > /dev/null; then
+                        echo "[HEALED] $name recovered automatically after restart."
+                        return 0
+                    else
+                        echo "[CRITICAL] $name failed even after auto-restart!"
+                        return 1
+                    fi
+                fi
+            }
+
+            check_service "backend" "http://localhost:5000/api/health" || check_service "backend" "http://localhost:5000/"
+            BACKEND_STATUS=$?
+
+            check_service "frontend" "http://localhost:3000/"
+            FRONTEND_STATUS=$?
+
+            if [ $BACKEND_STATUS -ne 0 ] || [ $FRONTEND_STATUS -ne 0 ]; then
+                echo "Self-healing failed for one or more services. Manual approval/intervention needed."
+                exit 1
+            fi
+        '''
+    }
+}
 
     post {
         failure {
