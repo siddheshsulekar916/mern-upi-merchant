@@ -86,6 +86,14 @@ FRONTEND_STATUS=$?
     }
 
     post {
+        success {
+        echo 'Test: sending webhook to n8n on success...'
+        sh '''
+            curl -s -X POST "https://2909-2401-4900-ac82-e6ff-f1fb-e9c8-f866-b001.ngrok-free.app/webhook/jenkins-approval" \
+              -H "Content-Type: application/json" \
+              -d '{"project":"mern-upi-merchant","build":"'"${BUILD_NUMBER}"'","status":"NEEDS_APPROVAL","url":"'"${BUILD_URL}"'"}'
+        '''
+    }
         failure {
             echo 'Pipeline failed! Sending approval request to Gmail via n8n...'
         sh '''
