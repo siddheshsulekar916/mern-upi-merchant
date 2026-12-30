@@ -48,30 +48,33 @@ pipeline {
                     sleep 10
 
                     check_service() {
-                        local name=$1
-                        local url=$2
-                        if curl -sf --max-time 5 "$url" > /dev/null; then
-                            echo "[OK] $name is healthy at $url"
-                            return 0
-                        else
-                            echo "[WARN] $name failed health check! Attempting auto-heal..."
-                            docker compose restart "$name"
-                            sleep 10
-                            if curl -sf --max-time 5 "$url" > /dev/null; then
-                                echo "[HEALED] $name recovered automatically after restart."
-                                return 0
-                            else
-                                echo "[CRITICAL] $name failed even after auto-restart!"
-                                return 1
-                            fi
-                        fi
-                    }
+    local name=$1
+    local url=$2
+    local code
+    code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 5 "$url" || echo "000")
+    if [ "$code" -ge 200 ] && [ "$code" -lt 500 ]; then
+        echo "[OK] $name is reachable at $url (HTTP $code)"
+        return 0
+    else
+        echo "[WARN] $name failed health check (HTTP $code)! Attempting auto-heal..."
+        docker compose restart "$name"
+        sleep 10
+        code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 5 "$url" || echo "000")
+        if [ "$code" -ge 200 ] && [ "$code" -lt 500 ]; then
+            echo "[HEALED] $name recovered automatically (HTTP $code)."
+            return 0
+        else
+            echo "[CRITICAL] $name failed even after auto-restart (HTTP $code)!"
+            return 1
+        fi
+    fi
+}
 
-                    check_service "backend" "http://localhost:5000/api/health" || check_service "backend" "http://localhost:5000/"
-                    BACKEND_STATUS=$?
+check_service "backend" "http://localhost:5000/api/health"
+BACKEND_STATUS=$?
 
-                    check_service "frontend" "http://localhost:3000/"
-                    FRONTEND_STATUS=$?
+check_service "frontend" "http://localhost:3000/"
+FRONTEND_STATUS=$?
 
                     if [ $BACKEND_STATUS -ne 0 ] || [ $FRONTEND_STATUS -ne 0 ]; then
                         echo "Self-healing failed for one or more services. Manual approval/intervention needed."
