@@ -87,8 +87,12 @@ FRONTEND_STATUS=$?
 
     post {
         failure {
-            echo 'Pipeline failed! Checking container logs...'
-            sh 'docker compose logs --tail=50'
+            echo 'Pipeline failed! Sending approval request to Gmail via n8n...'
+        sh '''
+            curl -s -X POST " https://2909-2401-4900-ac82-e6ff-f1fb-e9c8-f866-b001.ngrok-free.app/webhook/jenkins-approval" \
+              -H "Content-Type: application/json" \
+              -d '{"project":"mern-upi-merchant","build":"'"${BUILD_NUMBER}"'","status":"NEEDS_APPROVAL","url":"'"${BUILD_URL}"'"}'
+        '''
         }
     }
 }
